@@ -1,0 +1,70 @@
+warning: `package.homepage` is redundant with `package.repository`
+  --> /home/chen/tg-rcore-tutorial/Cargo.toml:11:12
+   |
+10 | repository = "https://github.com/rcore-os/tg-rcore-tutorial"
+   |              -----------------------------------------------
+11 | homepage = "https://github.com/rcore-os/tg-rcore-tutorial"
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::redundant_homepage` is set to `warn` by default
+help: consider removing `package.homepage`
+warning: `tg-rcore-tutorial` (manifest) generated 1 warning
+warning[E0133]: use of inline assembly is unsafe and requires unsafe block
+   --> /home/chen/tg-rcore-tutorial/tg-rcore-tutorial-kernel-context/src/lib.rs:157:13
+    |
+157 | /             core::arch::asm!(
+158 | |                 "   csrrw {old_ss}, sscratch, {ctx}
+159 | |                     csrw  sepc    , {sepc}
+160 | |                     csrw  sstatus , {sstatus}
+...   |
+174 | |                 execute_naked = sym execute_naked,
+175 | |             );
+    | |_____________^ use of inline assembly
+    |
+    = note: inline assembly is entirely unchecked and can cause undefined behavior
+note: an unsafe function restricts its caller, but its body is safe by default
+   --> /home/chen/tg-rcore-tutorial/tg-rcore-tutorial-kernel-context/src/lib.rs:146:5
+    |
+146 |     pub unsafe fn execute(&mut self) -> usize {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: for more information, see <https://doc.rust-lang.org/edition-guide/rust-2024/unsafe-op-in-unsafe-fn.html>
+    = note: `#[warn(unsafe_op_in_unsafe_fn)]` (part of `#[warn(rust_2024_compatibility)]`) on by default
+
+warning[E0133]: dereference of raw pointer is unsafe and requires unsafe block
+   --> /home/chen/tg-rcore-tutorial/tg-rcore-tutorial-kernel-context/src/lib.rs:178:13
+    |
+178 |             (*ctx_ptr).sepc = sepc;
+    |             ^^^^^^^^^^ dereference of raw pointer
+    |
+    = note: raw pointers may be null, dangling or unaligned; they can violate aliasing rules and cause data races: all of these are undefined behavior
+    = note: for more information, see <https://doc.rust-lang.org/edition-guide/rust-2024/unsafe-op-in-unsafe-fn.html>
+
+For more information about this error, try `rustc --explain E0133`.
+warning: `tg-rcore-tutorial-kernel-context` (lib) generated 2 warnings (run `cargo fix --lib -p tg-rcore-tutorial-kernel-context` to apply 1 suggestion)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running `qemu-system-riscv64 -machine virt -nographic -bios none -kernel target/riscv64gc-unknown-none-elf/debug/tg-rcore-tutorial-ch3`
+
+   ______                       __
+  / ____/___  ____  _________  / /__
+ / /   / __ \/ __ \/ ___/ __ \/ ========== Testing ch3 exercise ==========
+Expected patterns: 7, Not expected: 0
+
+[PASS] found <get_time OK! (\d+)>
+[PASS] found <Test sleep OK!>
+[PASS] found <current time_msec = (\d+)>
+[PASS] found <time_msec = (\d+) after sleeping (\d+) ticks, delta = (\d+)ms!>
+[PASS] found <Test sleep1 passed!>
+[PASS] found <string from task trace test>
+[PASS] found <Test trace OK!>
+
+Test PASSED: 7/7
+
+[0;33m────────── 测试结果 ──────────[0m
+[0;32m✓ ch3 练习测试通过[0m
+TEST_EXIT=0
+tring from task trace test
+
+Test trace OK!
+[34m[ INFO] app2 exit with code 0[0m
+Test sleep OK!
+[34m[ INFO] app0 exit with code 0[0m
