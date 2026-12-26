@@ -32,6 +32,8 @@ pub struct TaskControlBlock {
     /// 用户栈：8 KiB（1024 个 usize = 1024 × 8 = 8192 字节）
     /// 每个任务拥有独立的栈空间，避免栈溢出影响其他任务
     stack: [usize; 1024],
+    /// 当前任务各系统调用的调用次数（下标为系统调用号）
+    syscall_counts: [usize; 512],
 }
 
 /// 调度事件
@@ -55,6 +57,7 @@ impl TaskControlBlock {
         ctx: LocalContext::empty(),
         finish: false,
         stack: [0; 1024],
+        syscall_counts: [0; 512],
     };
 
     /// 初始化一个任务
@@ -64,6 +67,7 @@ impl TaskControlBlock {
     /// - 将栈指针设置为用户栈的栈顶（高地址端）
     pub fn init(&mut self, entry: usize) {
         self.stack.fill(0);
+        self.syscall_counts.fill(0);
         self.finish = false;
         self.ctx = LocalContext::user(entry);
         // 栈从高地址向低地址增长，所以 sp 指向栈顶（数组末尾之后的地址）
@@ -88,7 +92,7 @@ impl TaskControlBlock {
         use SchedulingEvent as Event;
 
         // a7 寄存器存放 syscall ID
-        let id = self.ctx.a(7).into();
+        let id: Id = self.ctx.a(7).into();
         // a0-a5 寄存器存放系统调用参数
         let args = [
             self.ctx.a(0),
@@ -98,6 +102,24 @@ impl TaskControlBlock {
             self.ctx.a(4),
             self.ctx.a(5),
         ];
+        // 先给本次系统调用记一次数（查询 trace 时也把自己算进去）
+        let syscall_num = id.0;
+        if syscall_num < self.syscall_counts.len() {
+            self.syscall_counts[syscall_num] += 1;
+        }
+
+        // trace_request = 2：返回当前任务对 id 的调用次数
+        if id == Id::TRACE && args[0] == 2 {
+            let ret = if args[1] < self.syscall_counts.len() {
+                self.syscall_counts[args[1]] as isize
+            } else {
+                -1
+            };
+            *self.ctx.a_mut(0) = ret as _;
+            self.ctx.move_next();
+            return Event::None;
+        }
+
         match tg_syscall::handle(Caller { entity: 0, flow: 0 }, id, args) {
             Ret::Done(ret) => match id {
                 // exit 系统调用：返回退出事件

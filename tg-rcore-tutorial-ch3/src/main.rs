@@ -54,7 +54,7 @@ core::arch::global_asm!(include_str!(env!("APP_ASM")));
 // 最大支持的应用程序数量
 const APP_CAPACITY: usize = 32;
 
-// 定义内核入口点：分配 (APP_CAPACITY + 2) * 8 KiB = 272 KiB 的内核栈
+// 定义内核入口点：分配 (APP_CAPACITY + 18) * 8 KiB = 400 KiB 的内核栈
 // 比第二章更大，因为需要同时容纳多个任务的内核上下文。
 //
 // 这里不再调用 tg_linker::boot0! 宏，避免外部已发布版本与 Rust 2024
@@ -64,7 +64,7 @@ const APP_CAPACITY: usize = 32;
 #[unsafe(no_mangle)]
 #[unsafe(link_section = ".text.entry")]
 unsafe extern "C" fn _start() -> ! {
-    const STACK_SIZE: usize = (APP_CAPACITY + 2) * 8192;
+    const STACK_SIZE: usize = (APP_CAPACITY + 18) * 8192;
     #[unsafe(link_section = ".boot.stack")]
     static mut STACK: [u8; STACK_SIZE] = [0u8; STACK_SIZE];
 
@@ -310,8 +310,11 @@ mod impls {
             _id: usize,
             _data: usize,
         ) -> isize {
-            tg_console::log::info!("trace: not implemented");
-            -1
+            match _trace_request {
+            0 => (unsafe { *(_id as *const u8) } as isize),
+            1 => { unsafe { *(_id as *mut u8) = _data as u8; } 0 },
+            _ => -1,
+        }
         }
     }
 }
