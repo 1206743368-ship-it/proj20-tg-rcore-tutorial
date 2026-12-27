@@ -49,6 +49,8 @@ pub struct Process {
     pub heap_bottom: usize,
     /// 当前程序 break 位置（堆顶）
     pub program_brk: usize,
+    /// 各系统调用被调用的次数（下标为系统调用号）
+    pub syscall_counts: [usize; 512],
 }
 
 impl Process {
@@ -150,6 +152,7 @@ impl Process {
             address_space,
             heap_bottom,
             program_brk: heap_bottom,
+            syscall_counts: [0; 512],
         })
     }
 

@@ -99,7 +99,7 @@ core::arch::global_asm!(include_str!(env!("APP_ASM")));
 #[unsafe(no_mangle)]
 #[unsafe(link_section = ".text.entry")]
 unsafe extern "C" fn _start() -> ! {
-    const STACK_SIZE: usize = 6 * 4096;
+    const STACK_SIZE: usize = 16 * 4096;
     #[unsafe(link_section = ".boot.stack")]
     static mut STACK: [u8; STACK_SIZE] = [0u8; STACK_SIZE];
 
@@ -191,8 +191,8 @@ extern "C" fn rust_main() -> ! {
 
     // 第七步：建立调度栈（映射到内核地址空间的高地址区域）
     const PAGE: Layout =
-        unsafe { Layout::from_size_align_unchecked(2 << Sv39::PAGE_BITS, 1 << Sv39::PAGE_BITS) };
-    let pages = 2;
+        unsafe { Layout::from_size_align_unchecked(16 << Sv39::PAGE_BITS, 1 << Sv39::PAGE_BITS) };
+    let pages = 16;
     let stack = unsafe { alloc(PAGE) };
     ks.map_extern(
         VPN::new((1 << 26) - pages)..VPN::new(1 << 26),
@@ -249,6 +249,31 @@ extern "C" fn schedule() -> ! {
                 let ctx = &mut ctx.context;
                 let id: Id = ctx.a(7).into();
                 let args = [ctx.a(0), ctx.a(1), ctx.a(2), ctx.a(3), ctx.a(4), ctx.a(5)];
+
+                // 先给本次系统调用记一次数（查询 trace 时也把自己算进去）
+                let syscall_num = id.0;
+                unsafe {
+                    let counts = &mut PROCESSES.get_mut()[0].syscall_counts;
+                    if syscall_num < counts.len() {
+                        counts[syscall_num] += 1;
+                    }
+                }
+
+                // trace_request = 2：返回当前进程对 id 的调用次数
+                if id == Id::TRACE && args[0] == 2 {
+                    let ret: isize = unsafe {
+                        let counts = &PROCESSES.get_mut()[0].syscall_counts;
+                        if args[1] < counts.len() {
+                            counts[args[1]] as isize
+                        } else {
+                            -1
+                        }
+                    };
+                    *ctx.a_mut(0) = ret as _;
+                    ctx.move_next();
+                    continue;
+                }
+
                 match tg_syscall::handle(Caller { entity: 0, flow: 0 }, id, args) {
                     Ret::Done(ret) => match id {
                         // exit：移除进程
@@ -565,13 +590,39 @@ mod impls {
         #[inline]
         fn trace(
             &self,
-            _caller: Caller,
-            _trace_request: usize,
-            _id: usize,
-            _data: usize,
+            caller: Caller,
+            trace_request: usize,
+            id: usize,
+            data: usize,
         ) -> isize {
-            tg_console::log::info!("trace: not implemented");
-            -1
+            const READABLE: VmFlags<Sv39> = build_flags("U_RV");
+            const WRITABLE: VmFlags<Sv39> = build_flags("U_WV");
+            match trace_request {
+                // 读：地址必须对用户可见、可读
+                0 => match unsafe { PROCESSES.get_mut() }
+                    .get_mut(caller.entity)
+                    .unwrap()
+                    .address_space
+                    .translate::<u8>(VAddr::new(id), READABLE)
+                {
+                    Some(ptr) => unsafe { *ptr.as_ptr() as isize },
+                    None => -1,
+                },
+                // 写：地址必须对用户可见、可写
+                1 => match unsafe { PROCESSES.get_mut() }
+                    .get_mut(caller.entity)
+                    .unwrap()
+                    .address_space
+                    .translate::<u8>(VAddr::new(id), WRITABLE)
+                {
+                    Some(ptr) => {
+                        unsafe { *ptr.as_ptr() = data as u8 };
+                        0
+                    }
+                    None => -1,
+                },
+                _ => -1,
+            }
         }
     }
 
@@ -582,7 +633,7 @@ mod impls {
     impl Memory for SyscallContext {
         fn mmap(
             &self,
-            _caller: Caller,
+            caller: Caller,
             addr: usize,
             len: usize,
             prot: i32,
@@ -590,15 +641,80 @@ mod impls {
             _fd: i32,
             _offset: usize,
         ) -> isize {
-            tg_console::log::info!(
-                "mmap: addr = {addr:#x}, len = {len}, prot = {prot}, not implemented"
-            );
-            -1
+            const PAGE_SIZE: usize = 1 << Sv39::PAGE_BITS;
+            // addr 必须按页对齐
+            if addr % PAGE_SIZE != 0 {
+                return -1;
+            }
+            // prot 只能有低 3 位，而且至少得有一种权限
+            if prot & 0x7 == 0 || prot & !0x7 != 0 {
+                return -1;
+            }
+            let Some(end) = addr.checked_add(len) else {
+                return -1;
+            };
+            let flags = match prot {
+                1 => build_flags("U_RV"),
+                2 => build_flags("U_WV"),
+                3 => build_flags("U_WRV"),
+                4 => build_flags("U_XV"),
+                5 => build_flags("U_RXV"),
+                6 => build_flags("U_XWV"),
+                7 => build_flags("U_XWRV"),
+                _ => return -1,
+            };
+            if len == 0 {
+                return 0;
+            }
+            let start_vpn = VAddr::<Sv39>::new(addr).floor();
+            let end_vpn = VAddr::<Sv39>::new(end).ceil();
+            let process = unsafe { PROCESSES.get_mut() }
+                .get_mut(caller.entity)
+                .unwrap();
+            // 区间里只要有一页已经被映射过，就不能再 mmap
+            if process
+                .address_space
+                .areas
+                .iter()
+                .any(|r| r.start < end_vpn && start_vpn < r.end)
+            {
+                return -1;
+            }
+            process.address_space.map(start_vpn..end_vpn, &[], 0, flags);
+            0
         }
 
-        fn munmap(&self, _caller: Caller, addr: usize, len: usize) -> isize {
-            tg_console::log::info!("munmap: addr = {addr:#x}, len = {len}, not implemented");
-            -1
+        fn munmap(&self, caller: Caller, addr: usize, len: usize) -> isize {
+            const PAGE_SIZE: usize = 1 << Sv39::PAGE_BITS;
+            if addr % PAGE_SIZE != 0 {
+                return -1;
+            }
+            let Some(end) = addr.checked_add(len) else {
+                return -1;
+            };
+            if len == 0 {
+                return 0;
+            }
+            let start_vpn = VAddr::<Sv39>::new(addr).floor();
+            let end_vpn = VAddr::<Sv39>::new(end).ceil();
+            let process = unsafe { PROCESSES.get_mut() }
+                .get_mut(caller.entity)
+                .unwrap();
+            // 要解除的每一页都得是已映射的
+            let mut vpn = start_vpn;
+            while vpn < end_vpn {
+                let mapped = process
+                    .address_space
+                    .areas
+                    .iter()
+                    .any(|r| r.start <= vpn && vpn < r.end);
+                if !mapped {
+                    return -1;
+                }
+                vpn = VPN::new(vpn.val() + 1);
+            }
+            process.address_space.unmap(start_vpn..end_vpn);
+            0
         }
     }
 }
