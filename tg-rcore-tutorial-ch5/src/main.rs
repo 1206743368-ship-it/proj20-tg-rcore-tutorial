@@ -122,8 +122,8 @@ unsafe extern "C" fn _start() -> ! {
     )
 }
 
-/// 物理内存容量 = 48 MiB
-const MEMORY: usize = 48 << 20;
+/// 物理内存容量 = 96 MiB
+const MEMORY: usize = 96 << 20;
 
 /// 异界传送门所在虚页（虚拟地址空间最高页）
 ///
@@ -643,14 +643,37 @@ mod impls {
         /// 与 fork+exec 不同，spawn 直接从 ELF 创建新进程，
         /// 无需复制父进程地址空间。
         ///
-        /// TODO: 实现 spawn 系统调用（练习题）
-        fn spawn(&self, _caller: Caller, _path: usize, _count: usize) -> isize {
-            let current = PROCESSOR.get_mut().current().unwrap();
-            tg_console::log::info!(
-                "spawn: parent pid = {}, not implemented",
-                current.pid.get_usize()
-            );
-            -1
+        fn spawn(&self, _caller: Caller, path: usize, count: usize) -> isize {
+            const READABLE: VmFlags<Sv39> = build_flags("RV");
+            let processor: *mut PManager<ProcStruct, ProcManager> = PROCESSOR.get_mut() as *mut _;
+            let current = unsafe { (*processor).current().unwrap() };
+            let parent_pid = current.pid;
+            // 读出用户传进来的程序名
+            let name = match current
+                .address_space
+                .translate::<u8>(VAddr::new(path), READABLE)
+            {
+                Some(ptr) => unsafe {
+                    core::str::from_utf8_unchecked(core::slice::from_raw_parts(ptr.as_ptr(), count))
+                },
+                None => return -1,
+            };
+            // 在嵌入的 app 表里找对应 ELF
+            let data = match APPS.get(name) {
+                Some(data) => *data,
+                None => return -1,
+            };
+            let elf = match ElfFile::new(data) {
+                Ok(elf) => elf,
+                Err(_) => return -1,
+            };
+            let proc = match ProcStruct::from_elf(elf) {
+                Some(proc) => proc,
+                None => return -1,
+            };
+            let pid = proc.pid;
+            unsafe { (*processor).add(pid, proc, parent_pid) };
+            pid.get_usize() as isize
         }
 
         /// sbrk 系统调用：调整进程堆空间大小
@@ -678,15 +701,13 @@ mod impls {
 
         /// set_priority 系统调用：设置当前进程优先级
         ///
-        /// TODO: 实现 set_priority 系统调用（练习题：stride 调度算法）
         fn set_priority(&self, _caller: Caller, prio: isize) -> isize {
+            if prio < 2 {
+                return -1;
+            }
             let current = PROCESSOR.get_mut().current().unwrap();
-            tg_console::log::info!(
-                "set_priority: pid = {}, prio = {}, not implemented",
-                current.pid.get_usize(),
-                prio
-            );
-            -1
+            current.set_priority(prio as usize);
+            prio
         }
     }
 
@@ -727,8 +748,6 @@ mod impls {
     /// 内存管理系统调用实现
     impl Memory for SyscallContext {
         /// mmap 系统调用：映射匿名内存
-        ///
-        /// TODO: 实现 mmap 系统调用（练习题）
         fn mmap(
             &self,
             _caller: Caller,
@@ -739,18 +758,73 @@ mod impls {
             _fd: i32,
             _offset: usize,
         ) -> isize {
-            tg_console::log::info!(
-                "mmap: addr = {addr:#x}, len = {len}, prot = {prot}, not implemented"
-            );
-            -1
+            const PAGE_SIZE: usize = 1 << Sv39::PAGE_BITS;
+            if addr % PAGE_SIZE != 0 {
+                return -1;
+            }
+            if prot & 0x7 == 0 || prot & !0x7 != 0 {
+                return -1;
+            }
+            let Some(end) = addr.checked_add(len) else {
+                return -1;
+            };
+            let flags = match prot {
+                1 => build_flags("U_RV"),
+                2 => build_flags("U_WV"),
+                3 => build_flags("U_WRV"),
+                4 => build_flags("U_XV"),
+                5 => build_flags("U_RXV"),
+                6 => build_flags("U_XWV"),
+                7 => build_flags("U_XWRV"),
+                _ => return -1,
+            };
+            if len == 0 {
+                return 0;
+            }
+            let start_vpn = VAddr::<Sv39>::new(addr).floor();
+            let end_vpn = VAddr::<Sv39>::new(end).ceil();
+            let current = PROCESSOR.get_mut().current().unwrap();
+            if current
+                .address_space
+                .areas
+                .iter()
+                .any(|r| r.start < end_vpn && start_vpn < r.end)
+            {
+                return -1;
+            }
+            current.address_space.map(start_vpn..end_vpn, &[], 0, flags);
+            0
         }
 
         /// munmap 系统调用：取消内存映射
-        ///
-        /// TODO: 实现 munmap 系统调用（练习题）
         fn munmap(&self, _caller: Caller, addr: usize, len: usize) -> isize {
-            tg_console::log::info!("munmap: addr = {addr:#x}, len = {len}, not implemented");
-            -1
+            const PAGE_SIZE: usize = 1 << Sv39::PAGE_BITS;
+            if addr % PAGE_SIZE != 0 {
+                return -1;
+            }
+            let Some(end) = addr.checked_add(len) else {
+                return -1;
+            };
+            if len == 0 {
+                return 0;
+            }
+            let start_vpn = VAddr::<Sv39>::new(addr).floor();
+            let end_vpn = VAddr::<Sv39>::new(end).ceil();
+            let current = PROCESSOR.get_mut().current().unwrap();
+            let mut vpn = start_vpn;
+            while vpn < end_vpn {
+                let mapped = current
+                    .address_space
+                    .areas
+                    .iter()
+                    .any(|r| r.start <= vpn && vpn < r.end);
+                if !mapped {
+                    return -1;
+                }
+                vpn = VPN::new(vpn.val() + 1);
+            }
+            current.address_space.unmap(start_vpn..end_vpn);
+            0
         }
     }
 }

@@ -10,11 +10,9 @@
 //!
 //! ## 调度算法
 //!
-//! 当前使用简单的 **先进先出（FIFO）** / **时间片轮转（RR）** 调度：
-//! - `add`：将进程加入就绪队列尾部
-//! - `fetch`：从就绪队列头部取出下一个要执行的进程
-//!
-//! 练习题要求实现 **stride 调度算法**，需要修改此模块。
+//! 使用 **stride 调度算法**：
+//! - `add`：将进程加入就绪队列
+//! - `fetch`：选出 stride 最小的进程，并给它加上 pass
 //!
 //! 教程阅读建议：
 //!
@@ -61,11 +59,11 @@ pub static PROCESSOR: Processor = Processor::new();
 /// - `tasks`：以 ProcId 为键的进程映射表，存储所有进程实体
 /// - `ready_queue`：就绪队列，存储等待执行的进程 PID
 ///
-/// 当前使用 FIFO/RR 调度策略。练习题要求改为 stride 调度算法。
+/// 使用 stride 调度策略。
 pub struct ProcManager {
     /// 所有进程实体的映射表
     tasks: BTreeMap<ProcId, Process>,
-    /// 就绪队列（FIFO 调度）
+    /// 就绪队列
     ready_queue: VecDeque<ProcId>,
 }
 
@@ -100,15 +98,32 @@ impl Manage<Process, ProcId> for ProcManager {
     }
 }
 
-/// 实现 Schedule trait：进程调度（当前为 FIFO/RR）
+/// 实现 Schedule trait：stride 调度
 impl Schedule<ProcId> for ProcManager {
-    /// 将进程加入就绪队列尾部
+    /// 将进程放回就绪队列
     fn add(&mut self, id: ProcId) {
         self.ready_queue.push_back(id);
     }
 
-    /// 从就绪队列头部取出下一个要执行的进程
+    /// 选出 stride 最小的进程；被选中的进程 stride += pass
     fn fetch(&mut self) -> Option<ProcId> {
-        self.ready_queue.pop_front()
+        let mut best: Option<(usize, ProcId)> = None;
+        for &id in self.ready_queue.iter() {
+            if let Some(task) = self.tasks.get(&id) {
+                if best.map_or(true, |(stride, _)| task.stride < stride) {
+                    best = Some((task.stride, id));
+                }
+            }
+        }
+        let (_, id) = best?;
+        // 从就绪队列里移除它
+        if let Some(pos) = self.ready_queue.iter().position(|&x| x == id) {
+            self.ready_queue.remove(pos);
+        }
+        // 被调度的进程增加 stride
+        if let Some(task) = self.tasks.get_mut(&id) {
+            task.stride = task.stride.wrapping_add(task.pass);
+        }
+        Some(id)
     }
 }

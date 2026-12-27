@@ -34,6 +34,9 @@ use xmas_elf::{
     program, ElfFile,
 };
 
+/// stride 调度使用的大常数
+pub const BIG_STRIDE: usize = 1 << 32;
+
 /// 进程结构体
 ///
 /// 每个进程拥有独立的地址空间和执行上下文。
@@ -50,6 +53,12 @@ pub struct Process {
     pub heap_bottom: usize,
     /// 当前程序 break 位置（堆顶），通过 sbrk 调整
     pub program_brk: usize,
+    /// stride 调度：当前累计的步长
+    pub stride: usize,
+    /// stride 调度：进程优先级（>= 2）
+    pub priority: usize,
+    /// stride 调度：每次被调度后 stride 要加的步长
+    pub pass: usize,
 }
 
 impl Process {
@@ -89,6 +98,9 @@ impl Process {
             address_space,
             heap_bottom: self.heap_bottom,
             program_brk: self.program_brk,
+            stride: self.stride,
+            priority: self.priority,
+            pass: self.pass,
         })
     }
 
@@ -192,7 +204,16 @@ impl Process {
             address_space,
             heap_bottom,
             program_brk: heap_bottom,
+            stride: 0,
+            priority: 16,
+            pass: BIG_STRIDE / 16,
         })
+    }
+
+    /// 设置进程优先级，并按 BIG_STRIDE / priority 重新计算 pass
+    pub fn set_priority(&mut self, priority: usize) {
+        self.priority = priority;
+        self.pass = BIG_STRIDE / priority;
     }
 
     /// 修改程序 break 位置（实现 sbrk 系统调用）
