@@ -1,3 +1,68 @@
+﻿# 鲸小韵 OS 闯关环境
+
+**2026 全国大学生计算机系统能力大赛·操作系统设计赛（东北区域赛）· 功能挑战赛道 · proj20「AI 合作的操作系统课教学实验环境」**
+
+- 参赛选手：陈明学（长春电子科技学院 · 计算机科学与技术）
+- 指导教师：郭昕桐、池金阳
+
+> 一句话：把参考教程裁成 5 个关卡，用**任务卡 + 提示阶梯 + AI 协作协议 + 证据链**，在 3 个活跃学习日里走完 5 个基础实验。
+
+## 交付速览
+
+| 交付物 | 位置 |
+|---|---|
+| 个性化环境使用指南 | [study/README.md](study/README.md) |
+| 五张任务卡 | [study/task-cards/](study/task-cards/) |
+| 文字题 50 题及答案 | [study/quiz.md](study/quiz.md) |
+| AI 协作协议 | [study/ai-protocol.md](study/ai-protocol.md) |
+| 学习台账 · 三方对比 · 自查表 | [study/dashboard.md](study/dashboard.md) · [study/comparison.md](study/comparison.md) · [study/self-check.md](study/self-check.md) |
+| 基础实验练习总结报告 | [docs/reports/01-基础实验练习总结报告.md](docs/reports/01-基础实验练习总结报告.md) |
+| 个性化教学实验环境设计总结报告 | [docs/reports/02-个性化教学实验环境设计总结报告.md](docs/reports/02-个性化教学实验环境设计总结报告.md) |
+| 每日开发记录 / 测试日志 / 截图 | [docs/process/](docs/process/) |
+| 演示视频 | 待补（录制后把链接放这里） |
+
+## 五章成绩（实测）
+
+| 章节 | 主题 | `./test.sh base` | `./test.sh exercise` |
+|---|---|---|---|
+| ch3 | 多道程序与系统调用（sys_trace） | 4/4 | 7/7 |
+| ch4 | 地址空间与页表（trace、mmap/munmap） | 6/6 | 16/16 |
+| ch5 | 进程管理（spawn、stride 调度） | 14/14 | 17/17 |
+| ch6 | 文件系统（硬链接、unlink、fstat） | 15/15 | 33/33 |
+| ch8 | 并发与死锁检测 | 22/22 | 25/25 |
+| **合计** | | **61/61** | **98/98** |
+
+## 怎么跑
+
+```bash
+export PATH="$HOME/.cargo/bin:$PATH"
+cd ~/tg-rcore-tutorial/tg-rcore-tutorial-ch3 && ./test.sh exercise   # 7/7
+# 之后依次是 ch4 / ch5 / ch6 / ch8
+```
+
+## 这个环境改了什么
+
+- **裁剪**：8 章 → 5 章（ch3、ch4、ch5、ch6、ch8），只留基础实验。
+- **重构**：每章 README → 一页纸任务卡（目标、步骤、三档提示、验收、复盘三问）。
+- **扩展**：50 道文字题+答案、学习台账、提交前自查表、AI 协作协议。
+- **改进**：以「`Test PASSED` + 能讲清」为验收，每天留一条可复核的证据（日志、截图、commit）。
+
+## AI 使用声明
+
+全程使用 **DeepSeek Harness / DeepSeek 模型**（对话中称「鲸小韵」）协作：讲解、改代码、跑测试、写记录草稿。
+所有改动都在 Ubuntu 虚拟机里跑过 `./test.sh`，测试日志原样保存在 [docs/process/logs/](docs/process/logs/)。
+AI 使用场景、协作流程、它出过的错以及验证方法，详见两份总结报告与 [study/ai-protocol.md](study/ai-protocol.md)。
+
+## 来源与许可
+
+在参考教程 [`tg-rcore-tutorial`](https://github.com/rcore-os/rCore-Tutorial-in-single-workspace/tree/test)（GPL-3.0）基础上完成，原仓库的 LICENSE 与上游 README 保留。
+其余来源见各章任务卡与两份报告。
+
+---
+
+以下为上游参考教程的原 README（保留）：
+
+
 # TanGram-rCore-Tutorial
 
 [![Crates.io](https://img.shields.io/crates/v/tg-rcore-tutorial.svg)](https://crates.io/crates/tg-rcore-tutorial) [![Docs.rs](https://docs.rs/tg-rcore-tutorial/badge.svg)](https://docs.rs/tg-rcore-tutorial) [![License](https://img.shields.io/crates/l/tg-rcore-tutorial.svg)](LICENSE)
