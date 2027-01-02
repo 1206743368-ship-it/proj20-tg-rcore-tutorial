@@ -28,6 +28,7 @@ use crate::{
     PROCESSOR,
 };
 use alloc::{alloc::alloc_zeroed, boxed::Box, sync::Arc, vec::Vec};
+use alloc::collections::BTreeMap;
 use core::alloc::Layout;
 use spin::Mutex;
 use tg_kernel_context::{foreign::ForeignContext, LocalContext};
@@ -84,6 +85,14 @@ pub struct Process {
     pub mutex_list: Vec<Option<Arc<dyn MutexTrait>>>,
     /// 条件变量列表（**本章新增**，所有线程共享）
     pub condvar_list: Vec<Option<Arc<Condvar>>>,
+    /// 死锁检测开关（enable_deadlock_detect）
+    pub deadlock_detect: bool,
+    /// 死锁检测：互斥锁当前的持有者（下标与 mutex_list 对齐）
+    pub mutex_owner: Vec<Option<ThreadId>>,
+    /// 死锁检测：线程正在等待的互斥锁编号
+    pub mutex_wait: BTreeMap<ThreadId, usize>,
+    /// 死锁检测：线程持有的信号量数量，(tid, sem_id) -> 数量
+    pub sem_alloc: BTreeMap<(ThreadId, usize), usize>,
 }
 
 impl Process {
@@ -134,6 +143,10 @@ impl Process {
                 semaphore_list: Vec::new(),
                 mutex_list: Vec::new(),
                 condvar_list: Vec::new(),
+                deadlock_detect: false,
+                mutex_owner: Vec::new(),
+                mutex_wait: BTreeMap::new(),
+                sem_alloc: BTreeMap::new(),
             },
             thread,
         ))
@@ -206,6 +219,10 @@ impl Process {
                 semaphore_list: Vec::new(),
                 mutex_list: Vec::new(),
                 condvar_list: Vec::new(),
+                deadlock_detect: false,
+                mutex_owner: Vec::new(),
+                mutex_wait: BTreeMap::new(),
+                sem_alloc: BTreeMap::new(),
             },
             thread,
         ))

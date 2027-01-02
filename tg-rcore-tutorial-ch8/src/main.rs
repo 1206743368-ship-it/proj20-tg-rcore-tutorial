@@ -712,6 +712,109 @@ mod impls {
         }
     }
 
+    /// 死锁检测：沿互斥锁持有者链看是否会形成循环等待
+    fn mutex_would_deadlock(
+        proc: &crate::process::Process,
+        tid: ThreadId,
+        mutex_id: usize,
+    ) -> bool {
+        let mut cur = mutex_id;
+        let mut steps = 0usize;
+        loop {
+            let owner = proc.mutex_owner.get(cur).and_then(|x| *x);
+            let Some(owner) = owner else {
+                return false;
+            };
+            if owner == tid {
+                return true;
+            }
+            match proc.mutex_wait.get(&owner) {
+                Some(&next) => {
+                    cur = next;
+                    steps += 1;
+                    if steps > proc.mutex_owner.len() {
+                        return true;
+                    }
+                }
+                None => return false,
+            }
+        }
+    }
+
+    /// 信号量死锁检测（简化银行家算法）
+    ///
+    /// 把各线程当前挂起的信号量请求看作 Need，用各信号量的剩余可用量
+    /// 做安全性检查。返回 true 表示状态不安全（会死锁）。
+    fn sem_would_deadlock(
+        proc: &crate::process::Process,
+        tid: ThreadId,
+        sem_id: usize,
+    ) -> bool {
+        let n = proc.semaphore_list.len();
+        let mut available = vec![0usize; n];
+        let mut waiting: Vec<(ThreadId, usize)> = Vec::new();
+        for (j, slot) in proc.semaphore_list.iter().enumerate() {
+            if let Some(sem) = slot {
+                let inner = sem.inner.exclusive_access();
+                if inner.count > 0 {
+                    available[j] = inner.count as usize;
+                }
+                for &t in inner.wait_queue.iter() {
+                    waiting.push((t, j));
+                }
+            }
+        }
+        let mut tids: Vec<ThreadId> = Vec::new();
+        for &(t, _) in waiting.iter() {
+            if !tids.contains(&t) {
+                tids.push(t);
+            }
+        }
+        if !tids.contains(&tid) {
+            tids.push(tid);
+        }
+        for &(t, _) in proc.sem_alloc.keys() {
+            if !tids.contains(&t) {
+                tids.push(t);
+            }
+        }
+        let m = tids.len();
+        let mut need = vec![vec![0usize; n]; m];
+        let mut alloc = vec![vec![0usize; n]; m];
+        for i in 0..m {
+            for j in 0..n {
+                alloc[i][j] = *proc.sem_alloc.get(&(tids[i], j)).unwrap_or(&0);
+            }
+        }
+        for &(t, j) in waiting.iter() {
+            if let Some(i) = tids.iter().position(|&x| x == t) {
+                need[i][j] += 1;
+            }
+        }
+        if let Some(i) = tids.iter().position(|&x| x == tid) {
+            need[i][sem_id] += 1;
+        }
+        // 银行家算法安全性检查
+        let mut work = available;
+        let mut finish = vec![false; m];
+        loop {
+            let mut progressed = false;
+            for i in 0..m {
+                if !finish[i] && (0..n).all(|j| need[i][j] <= work[j]) {
+                    finish[i] = true;
+                    for j in 0..n {
+                        work[j] += alloc[i][j];
+                    }
+                    progressed = true;
+                }
+            }
+            if !progressed {
+                break;
+            }
+        }
+        finish.iter().any(|&f| !f)
+    }
+
     /// 同步原语系统调用（**本章新增**）
     ///
     /// 实现 Mutex、Semaphore、Condvar 的创建和操作。
@@ -735,10 +838,26 @@ mod impls {
         /// V 操作：释放信号量，唤醒等待线程
         fn semaphore_up(&self, _caller: Caller, sem_id: usize) -> isize {
             let processor: *mut ProcessorInner = PROCESSOR.get_mut() as *mut ProcessorInner;
+            let current = unsafe { (*processor).current().unwrap() };
+            let tid = current.tid;
             let current_proc = unsafe { (*processor).get_current_proc().unwrap() };
             let sem = Arc::clone(current_proc.semaphore_list[sem_id].as_ref().unwrap());
-            if let Some(tid) = sem.up() {
-                unsafe { (*processor).re_enque(tid); }
+            let woken = sem.up();
+            if current_proc.deadlock_detect {
+                // 释放者持有的该信号量数量减一
+                if let Some(count) = current_proc.sem_alloc.get_mut(&(tid, sem_id)) {
+                    *count = count.saturating_sub(1);
+                }
+                // 被唤醒的线程接走了这个资源
+                if let Some(waking_tid) = woken {
+                    *current_proc
+                        .sem_alloc
+                        .entry((waking_tid, sem_id))
+                        .or_insert(0) += 1;
+                }
+            }
+            if let Some(waking_tid) = woken {
+                unsafe { (*processor).re_enque(waking_tid); }
             }
             0
         }
@@ -750,7 +869,18 @@ mod impls {
             let tid = current.tid;
             let current_proc = unsafe { (*processor).get_current_proc().unwrap() };
             let sem = Arc::clone(current_proc.semaphore_list[sem_id].as_ref().unwrap());
-            if !sem.down(tid) { -1 } else { 0 }
+            if current_proc.deadlock_detect {
+                // 资源还有剩余就直接放行；会阻塞时先做一次安全性检查
+                let count = sem.inner.exclusive_access().count;
+                if count <= 0 && sem_would_deadlock(current_proc, tid, sem_id) {
+                    return -0xDEAD;
+                }
+            }
+            let ok = sem.down(tid);
+            if current_proc.deadlock_detect && ok {
+                *current_proc.sem_alloc.entry((tid, sem_id)).or_insert(0) += 1;
+            }
+            if !ok { -1 } else { 0 }
         }
 
         /// 创建互斥锁（blocking=true 为阻塞锁）
@@ -759,15 +889,19 @@ mod impls {
                 Some(Arc::new(MutexBlocking::new()))
             } else { None };
             let current_proc = PROCESSOR.get_mut().get_current_proc().unwrap();
-            if let Some(id) = current_proc.mutex_list.iter().enumerate()
+            let id = if let Some(id) = current_proc.mutex_list.iter().enumerate()
                 .find(|(_, item)| item.is_none()).map(|(id, _)| id)
             {
                 current_proc.mutex_list[id] = new_mutex;
-                id as isize
+                id
             } else {
                 current_proc.mutex_list.push(new_mutex);
-                current_proc.mutex_list.len() as isize - 1
+                current_proc.mutex_list.len() - 1
+            };
+            if current_proc.mutex_owner.len() <= id {
+                current_proc.mutex_owner.resize(id + 1, None);
             }
+            id as isize
         }
 
         /// 解锁，唤醒等待线程
@@ -775,8 +909,21 @@ mod impls {
             let processor: *mut ProcessorInner = PROCESSOR.get_mut() as *mut ProcessorInner;
             let current_proc = unsafe { (*processor).get_current_proc().unwrap() };
             let mutex = Arc::clone(current_proc.mutex_list[mutex_id].as_ref().unwrap());
-            if let Some(tid) = mutex.unlock() {
-                unsafe { (*processor).re_enque(tid); }
+            let woken = mutex.unlock();
+            if current_proc.deadlock_detect {
+                if current_proc.mutex_owner.len() <= mutex_id {
+                    current_proc.mutex_owner.resize(mutex_id + 1, None);
+                }
+                if let Some(waking_tid) = woken {
+                    // 锁转交给了被唤醒的线程
+                    current_proc.mutex_owner[mutex_id] = Some(waking_tid);
+                    current_proc.mutex_wait.remove(&waking_tid);
+                } else {
+                    current_proc.mutex_owner[mutex_id] = None;
+                }
+            }
+            if let Some(waking_tid) = woken {
+                unsafe { (*processor).re_enque(waking_tid); }
             }
             0
         }
@@ -787,8 +934,24 @@ mod impls {
             let current = unsafe { (*processor).current().unwrap() };
             let tid = current.tid;
             let current_proc = unsafe { (*processor).get_current_proc().unwrap() };
+            if current_proc.deadlock_detect
+                && mutex_would_deadlock(current_proc, tid, mutex_id)
+            {
+                return -0xDEAD;
+            }
             let mutex = Arc::clone(current_proc.mutex_list[mutex_id].as_ref().unwrap());
-            if !mutex.lock(tid) { -1 } else { 0 }
+            let ok = mutex.lock(tid);
+            if current_proc.deadlock_detect {
+                if ok {
+                    if current_proc.mutex_owner.len() <= mutex_id {
+                        current_proc.mutex_owner.resize(mutex_id + 1, None);
+                    }
+                    current_proc.mutex_owner[mutex_id] = Some(tid);
+                } else {
+                    current_proc.mutex_wait.insert(tid, mutex_id);
+                }
+            }
+            if !ok { -1 } else { 0 }
         }
 
         /// 创建条件变量
@@ -834,8 +997,21 @@ mod impls {
 
         /// 死锁检测（TODO 练习题）
         fn enable_deadlock_detect(&self, _caller: Caller, is_enable: i32) -> isize {
-            tg_console::log::info!("enable_deadlock_detect: is_enable = {is_enable}, not implemented");
-            -1
+            let current_proc = PROCESSOR.get_mut().get_current_proc().unwrap();
+            match is_enable {
+                0 => {
+                    current_proc.deadlock_detect = false;
+                    0
+                }
+                1 => {
+                    current_proc.deadlock_detect = true;
+                    current_proc.mutex_owner.clear();
+                    current_proc.mutex_wait.clear();
+                    current_proc.sem_alloc.clear();
+                    0
+                }
+                _ => -1,
+            }
         }
     }
 }
