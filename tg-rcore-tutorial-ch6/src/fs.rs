@@ -82,14 +82,14 @@ impl FSManager for FileSystem {
         Some(self.root.readdir())
     }
 
-    /// 创建硬链接（TODO 练习题）
-    fn link(&self, _src: &str, _dst: &str) -> isize {
-        unimplemented!()
+    /// 创建硬链接：为根目录中的 src 增加一个指向同一 inode 的目录项 dst
+    fn link(&self, src: &str, dst: &str) -> isize {
+        self.root.link(src, dst)
     }
 
-    /// 删除硬链接（TODO 练习题）
-    fn unlink(&self, _path: &str) -> isize {
-        unimplemented!()
+    /// 删除硬链接：计数归零时由 easy-fs 回收 inode 与数据块
+    fn unlink(&self, path: &str) -> isize {
+        self.root.unlink(path)
     }
 }
 

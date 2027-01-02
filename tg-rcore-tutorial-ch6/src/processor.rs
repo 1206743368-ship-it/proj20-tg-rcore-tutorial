@@ -38,7 +38,7 @@ impl Processor {
 /// 全局处理器管理器实例
 pub static PROCESSOR: Processor = Processor::new();
 
-/// 进程管理器（FIFO 调度）
+/// 进程管理器（stride 调度）
 pub struct ProcManager {
     /// 所有进程实体的映射表
     tasks: BTreeMap<ProcId, Process>,
@@ -79,8 +79,23 @@ impl Schedule<ProcId> for ProcManager {
     fn add(&mut self, id: ProcId) {
         self.ready_queue.push_back(id);
     }
-    /// 从就绪队列头部取出
+    /// 选出 stride 最小的进程；被选中的进程 stride += pass
     fn fetch(&mut self) -> Option<ProcId> {
-        self.ready_queue.pop_front()
+        let mut best: Option<(usize, ProcId)> = None;
+        for &id in self.ready_queue.iter() {
+            if let Some(task) = self.tasks.get(&id) {
+                if best.map_or(true, |(stride, _)| task.stride < stride) {
+                    best = Some((task.stride, id));
+                }
+            }
+        }
+        let (_, id) = best?;
+        if let Some(pos) = self.ready_queue.iter().position(|&x| x == id) {
+            self.ready_queue.remove(pos);
+        }
+        if let Some(task) = self.tasks.get_mut(&id) {
+            task.stride = task.stride.wrapping_add(task.pass);
+        }
+        Some(id)
     }
 }
