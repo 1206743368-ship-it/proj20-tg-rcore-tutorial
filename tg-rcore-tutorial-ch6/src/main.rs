@@ -337,7 +337,7 @@ fn map_portal(space: &AddressSpace<Sv39, Sv39Manager>) {
 /// - `open`：打开文件，返回文件描述符
 /// - `close`：关闭文件描述符
 /// - `read`/`write`：支持文件读写（不仅限于标准 I/O）
-/// - `linkat`/`unlinkat`/`fstat`：硬链接相关（TODO 练习题）
+/// - `linkat`/`unlinkat`/`fstat`：硬链接相关
 mod impls {
     use crate::{
         build_flags,
@@ -597,7 +597,7 @@ mod impls {
 
         /// linkat 系统调用：创建硬链接
         ///
-        /// TODO: 实现 linkat 系统调用（练习题）
+        /// linkat 系统调用：创建硬链接
         fn linkat(
             &self,
             _caller: Caller,
@@ -619,7 +619,7 @@ mod impls {
 
         /// unlinkat 系统调用：删除硬链接
         ///
-        /// TODO: 实现 unlinkat 系统调用（练习题）
+        /// unlinkat 系统调用：删除硬链接
         fn unlinkat(&self, _caller: Caller, _dirfd: i32, path: usize, _flags: u32) -> isize {
             let current = PROCESSOR.get_mut().current().unwrap();
             let Some(path) = user_string(&current.address_space, path) else {
@@ -630,7 +630,7 @@ mod impls {
 
         /// fstat 系统调用：获取文件状态
         ///
-        /// TODO: 实现 fstat 系统调用（练习题）
+        /// fstat 系统调用：获取文件状态
         fn fstat(&self, _caller: Caller, fd: usize, st: usize) -> isize {
             let current = PROCESSOR.get_mut().current().unwrap();
             let Some(ptr) = current

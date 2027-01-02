@@ -995,7 +995,7 @@ mod impls {
             if !flag { -1 } else { 0 }
         }
 
-        /// 死锁检测（TODO 练习题）
+        /// 死锁检测：开启或关闭当前进程的死锁检测
         fn enable_deadlock_detect(&self, _caller: Caller, is_enable: i32) -> isize {
             let current_proc = PROCESSOR.get_mut().get_current_proc().unwrap();
             match is_enable {
