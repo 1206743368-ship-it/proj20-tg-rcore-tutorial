@@ -15,7 +15,7 @@
 ## 二、过程材料
 
 - [x] 三份每日开发记录（12-26、12-27、01-02）：完成内容 / 设计 / 踩坑 / AI 协作 / 结果 / 下一步
-- [x] 11 次提交记录（含代码、日志、截图）
+- [x] 18 次提交记录（含代码、日志、截图）
 - [x] ch3 三张截图（编译通过、5/7 中途、7/7 通过）
 - [x] ch4 16/16 通过截图
 - [x] ch5 17/17 通过截图、git log 截图
@@ -35,8 +35,8 @@
 - [x] AI 协作协议 `study/ai-protocol.md`
 - [x] 学习台账 `study/dashboard.md`
 - [x] 三方对比 `study/comparison.md`
-- [x] 进展汇报幻灯片 `docs/presentation/slides.pptx`（12 页，含 PDF 预览）
-- [x] 演示视频 `docs/presentation/demo.mp4` 与 README 中的链接（幻灯片 + 通过截图 + TTS 旁白，约 3 分 46 秒）
+- [x] 进展汇报幻灯片 `docs/presentation/slides.pptx`（13 页，含 PDF 预览）
+- [x] 演示视频 `docs/presentation/demo.mp4` 与 README 中的链接（幻灯片 + 通过截图 + TTS 旁白，约 3 分 45 秒）
 
 ## 五、评分点自查
 

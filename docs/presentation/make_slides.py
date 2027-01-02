@@ -168,7 +168,7 @@ def main():
     # 2 one-page
     s = new_slide(prs, 2, "一页看完")
     stats = [("3", "个活跃学习日"), ("5", "个基础实验"), ("159", "测例通过 159/159"),
-             ("11", "次 git 提交"), ("50", "道文字题")]
+             ("18", "次 git 提交"), ("50", "道文字题")]
     for i, (num, label) in enumerate(stats):
         x = Inches(0.75 + i * 2.45)
         rect(s, x, Inches(1.7), Inches(2.25), Inches(2.1), WHITE)
@@ -276,7 +276,7 @@ def main():
     rect(s, Inches(0.7), Inches(1.6), Inches(5.85), Inches(4.9), WHITE)
     txbox(s, Inches(0.95), Inches(1.75), Inches(5.4), Inches(0.5), "学习效果", size=22,
           color=BLUE, bold=True)
-    bullets(s, ["0 → 5 章；0 → 159/159 测例；0 → 11 次提交",
+    bullets(s, ["0 → 5 章；0 → 159/159 测例；0 → 18 次提交",
                 "自评（1–5）：系统调用 1→4，页表 1→4，调度 1→4，文件系统 1→4，并发 1→3，调试 1→4",
                 "有用：每天知道做什么；提示迫我先想；日志看得见进度",
                 "不够：样本只有我；没有闭卷前测后测"],
@@ -303,6 +303,16 @@ def main():
           "github.com/1206743368-ship-it/proj20-tg-rcore-tutorial", size=16, color=NAVY)
     txbox(s, Inches(0.85), Inches(6.25), Inches(11.5), Inches(0.5),
           "study/README.md · docs/reports/ · docs/process/", size=14, color=GREY)
+
+    # 13 appendix: division of work and schedule
+    s = new_slide(prs, 13, "附录：分工与进度")
+    bullets(s, ["个人参赛：陈明学 —— 选题、自学、终端验收、提交",
+                "AI 协作：DeepSeek Harness / DeepSeek 模型 —— 讲解、改代码、跑测试、写记录草稿",
+                "指导教师：郭昕桐、池金阳",
+                "12-26：环境 → ch3（7/7）；12-27：ch4（16/16）→ ch5（17/17）",
+                "01-02：ch6（33/33）→ ch8（25/25）→ 文档 · 报告 · 幻灯片 · 视频",
+                "18 次 git 提交（含日志、截图、文档）"],
+            y=Inches(1.65), size=20, space=16)
 
     out = "slides.pptx"
     prs.save(out)
