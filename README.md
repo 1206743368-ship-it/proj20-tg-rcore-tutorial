@@ -19,7 +19,7 @@
 | 基础实验练习总结报告 | [docs/reports/01-基础实验练习总结报告.md](docs/reports/01-基础实验练习总结报告.md) |
 | 个性化教学实验环境设计总结报告 | [docs/reports/02-个性化教学实验环境设计总结报告.md](docs/reports/02-个性化教学实验环境设计总结报告.md) |
 | 每日开发记录 / 测试日志 / 截图 | [docs/process/](docs/process/) |
-| 演示幻灯片 / 视频脚本 | [slides.pptx](docs/presentation/slides.pptx) · [演示视频脚本](docs/presentation/演示视频脚本.md) · 视频待录制 |
+| 演示幻灯片 / 视频 | [slides.pptx](docs/presentation/slides.pptx) · [演示视频（约 4 分钟）](docs/presentation/demo.mp4) · [视频脚本](docs/presentation/演示视频脚本.md) |
 
 ## 五章成绩（实测）
 
